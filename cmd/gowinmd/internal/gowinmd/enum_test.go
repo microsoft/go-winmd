@@ -19,7 +19,7 @@ import (
 
 // enumMetadata builds a small in-memory PE containing System.Enum and Test.Mode.
 // Mode's base uses either a TypeDef or TypeRef to the same System.Enum type.
-func enumMetadata(t *testing.T, typeDefBase bool, kind winmd.ElementType, value []byte) *winmd.Metadata {
+func enumMetadata(t testing.TB, typeDefBase bool, kind winmd.ElementType, value []byte) *winmd.Metadata {
 	t.Helper()
 	write := func(b *bytes.Buffer, values ...any) {
 		t.Helper()
@@ -172,5 +172,51 @@ func TestEnumBaseDispatch(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func BenchmarkSystemBaseType(b *testing.B) {
+	metadata := enumMetadata(b, false, winmd.ElementType_BOOLEAN, []byte{1})
+	c, err := NewContext(metadata)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := c.SelectTypeDef("Test", "Mode", ""); err != nil {
+		b.Fatal(err)
+	}
+	def := c.resolvedDefsByIndex[2]
+	b.ReportAllocs()
+	for b.Loop() {
+		if name, err := c.systemBaseType(def); err != nil || name != "Enum" {
+			b.Fatalf("systemBaseType = %q, %v", name, err)
+		}
+	}
+}
+
+func TestSystemBaseTypeDistinguishesTables(t *testing.T) {
+	c, err := NewContext(enumMetadata(t, false, winmd.ElementType_BOOLEAN, []byte{1}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// TypeRef 0 is System.Enum, but TypeDef 0 is the module.
+	var def resolvedDef
+	def.def.Extends.Tag = winmd.TypeDefOrRef_TypeRef
+	if name, err := c.systemBaseType(&def); err != nil || name != "Enum" {
+		t.Fatalf("TypeRef 0 = %q, %v", name, err)
+	}
+	def.def.Extends.Tag = winmd.TypeDefOrRef_TypeDef
+	if name, err := c.systemBaseType(&def); err != nil || name != "" {
+		t.Fatalf("TypeDef 0 = %q, %v", name, err)
+	}
+	// TypeDef 1 is System.Enum, but there is no TypeRef 1.
+	def.def.Extends.Index = 1
+	if name, err := c.systemBaseType(&def); err != nil || name != "Enum" {
+		t.Fatalf("TypeDef 1 = %q, %v", name, err)
+	}
+	def.def.Extends.Tag = winmd.TypeDefOrRef_TypeRef
+	for range 2 {
+		if _, err := c.systemBaseType(&def); err == nil {
+			t.Fatal("TypeRef 1 should fail on every lookup")
+		}
 	}
 }

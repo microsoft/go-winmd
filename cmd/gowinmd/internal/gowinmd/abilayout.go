@@ -248,7 +248,7 @@ func (c *Context) markSigTypeABILayoutDependencies(sig *winmd.SigType, arch Arch
 }
 
 func (c *Context) typeDefABILayoutFingerprint(def *resolvedDef, arch Arch) (abiLayoutFingerprint, error) {
-	base, err := systemBaseType(c.Metadata, def)
+	base, err := c.systemBaseType(def)
 	if err != nil {
 		return abiLayoutFingerprint{}, err
 	}
@@ -379,7 +379,7 @@ func (c *Context) resolvedDefABITypeLayout(def *resolvedDef, arch Arch, visiting
 		}
 		return c.sigTypeABITypeLayout(&signature.Type, arch, visiting)
 	}
-	base, err := systemBaseType(c.Metadata, def)
+	base, err := c.systemBaseType(def)
 	if err != nil {
 		return abiTypeLayout{}, err
 	}

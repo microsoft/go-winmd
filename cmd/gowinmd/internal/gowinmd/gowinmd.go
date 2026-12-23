@@ -74,6 +74,9 @@ type Context struct {
 	Metadata *winmd.Metadata
 
 	typeDefCache typeDefCache
+	// Different types and architectures often share the same System base.
+	// Include the tag because TypeDef and TypeRef indices overlap.
+	systemBaseNames map[winmd.CodedIndex[winmd.TypeDefOrRef]]string
 	// typeDefsByName maps case-sensitive qualified names to their first module-level TypeDef.
 	typeDefsByName map[qualifiedTypeName]winmd.Index
 	// typeDefNameDuplicates maps the first index of a repeated name to all its
@@ -1115,7 +1118,7 @@ func (c *Context) writeTypeDef(w io.StringWriter, r *resolvedDef, arch Arch) err
 	}
 	switch r.def.Extends.Tag {
 	case winmd.TypeDefOrRef_TypeDef, winmd.TypeDefOrRef_TypeRef:
-		base, err := systemBaseType(c.Metadata, r)
+		base, err := c.systemBaseType(r)
 		if err != nil {
 			return err
 		}
@@ -1140,11 +1143,15 @@ func (c *Context) writeTypeDef(w io.StringWriter, r *resolvedDef, arch Arch) err
 }
 
 // systemBaseType returns the name of a non-nested base type in System, if any.
-func systemBaseType(metadata *winmd.Metadata, def *resolvedDef) (string, error) {
+func (c *Context) systemBaseType(def *resolvedDef) (string, error) {
+	extends := def.def.Extends
+	if name, ok := c.systemBaseNames[extends]; ok {
+		return name, nil
+	}
 	var namespace, name winmd.String
-	switch def.def.Extends.Tag {
+	switch extends.Tag {
 	case winmd.TypeDefOrRef_TypeDef:
-		base, err := metadata.Tables.TypeDef.At(def.def.Extends.Index)
+		base, err := c.Metadata.Tables.TypeDef.At(extends.Index)
 		if err != nil {
 			return "", err
 		}
@@ -1153,7 +1160,7 @@ func systemBaseType(metadata *winmd.Metadata, def *resolvedDef) (string, error) 
 		}
 		namespace, name = base.Namespace, base.Name
 	case winmd.TypeDefOrRef_TypeRef:
-		base, err := metadata.Tables.TypeRef.At(def.def.Extends.Index)
+		base, err := c.Metadata.Tables.TypeRef.At(extends.Index)
 		if err != nil {
 			return "", err
 		}
@@ -1167,7 +1174,12 @@ func systemBaseType(metadata *winmd.Metadata, def *resolvedDef) (string, error) 
 	if namespace.String() != "System" {
 		return "", nil
 	}
-	return name.String(), nil
+	if c.systemBaseNames == nil {
+		c.systemBaseNames = make(map[winmd.CodedIndex[winmd.TypeDefOrRef]]string)
+	}
+	baseName := name.String()
+	c.systemBaseNames[extends] = baseName
+	return baseName, nil
 }
 
 func (c *Context) writeTypeDefEnum(w io.StringWriter, r *resolvedDef, arch Arch) error {
