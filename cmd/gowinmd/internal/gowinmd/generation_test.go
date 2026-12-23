@@ -637,3 +637,35 @@ func TestArrayABIOverflow(t *testing.T) {
 		})
 	}
 }
+
+func TestWriteMethodParamSequenceGaps(t *testing.T) {
+	t.Parallel()
+	b := methodGenerationMetadata(t, []byte{0, 4, 1, 8, 9, 8, 9}, "native.dll", "Invoke")
+	b.add(8, uint16(0), uint16(1), b.str("arg2"))
+	b.add(8, uint16(0), uint16(3), b.str("last"))
+	for _, options := range []MethodOptions{{}, {Projection: ProjectionIdiomatic}} {
+		got, err := writeTestMethod(t, b, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const want = "Invoke(arg2 int32, arg2_ uint32, last int32, arg4 uint32)"
+		if !strings.Contains(got, want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
+func TestWriteMethodLeadingGapDoesNotBorrowSize(t *testing.T) {
+	t.Parallel()
+	b := methodGenerationMetadata(t, []byte{0, 2, 1, 0x0f, 5, 9}, "native.dll", "Invoke")
+	b.add(8, uint16(0), uint16(2), b.str("count"))
+	b.sizeAttribute(1, true, 1)
+	got, err := writeTestMethod(t, b, MethodOptions{Projection: ProjectionIdiomatic})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "Invoke(arg1 *uint8, count uint32)"
+	if !strings.Contains(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

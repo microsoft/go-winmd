@@ -529,13 +529,8 @@ func (c *Context) WriteMethodWithOptions(w io.StringWriter, methodIndex winmd.In
 			return fmt.Errorf("unsupported method: expected param row with sequence 0 to be empty, but: %#v", param)
 		}
 
-		// Param data is in two places: a param table row and the signature. Index into the
-		// signature param slice by converting the 1-based sequence value. Note that we assume
-		// ascending Sequence values for proper formatting: this is stated to be true in the
-		// informational section of §II.22.33, point 4.
-		//
-		// Note: this assumes there are no gaps in Sequence values, but technically gaps are
-		// possible per §II.22.33 information point 5. See https://github.com/microsoft/go-winmd/issues/10
+		// Sequence is one-based. ECMA-335 II.22.33 permits gaps, so leave
+		// the corresponding signature slots at their zero value.
 		i := param.Sequence - 1
 		if int(i) >= len(sig.Param) {
 			return fmt.Errorf("param record Sequence value %v is out of range of parsed signature params, length %v", i, len(sig.Param))
@@ -557,6 +552,15 @@ func (c *Context) WriteMethodWithOptions(w io.StringWriter, methodIndex winmd.In
 			parameters.WriteString(", ")
 		}
 		name := escapeParam(param.Name.String())
+		if param.Sequence == 0 {
+			// No Param row. Avoid collisions even with names later in the signature.
+			name = "arg" + strconv.Itoa(i+1)
+			for slices.ContainsFunc(params, func(p winmd.Param) bool {
+				return p.Name.String() == name
+			}) {
+				name += "_"
+			}
+		}
 		parameters.WriteString(name)
 		parameters.WriteString(" ")
 		arguments = append(arguments, name)
@@ -564,7 +568,7 @@ func (c *Context) WriteMethodWithOptions(w io.StringWriter, methodIndex winmd.In
 		projectSlice := false
 		var size paramSizeInfo
 		var limit string
-		if options.Projection == ProjectionIdiomatic && i+1 < len(params) {
+		if options.Projection == ProjectionIdiomatic && param.Sequence != 0 && i+1 < len(params) {
 			var ok bool
 			size, ok = c.paramSizeIndex[paramRows[i]]
 			projectSlice = ok && int(size.index) == i+1
